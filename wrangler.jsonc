@@ -1,0 +1,8 @@
+// Configuración de Cloudflare Workers: publica la carpeta como web estática
+{
+  "name": "guia-aficionado",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "."
+  }
+}
