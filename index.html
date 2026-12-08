@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guía del aficionado</title>
+<meta name="description" content="Mapa de los estadios de LaLiga con bares para afición local y visitante, alojamiento, restaurantes, redes del club y tu pasaporte de estadios.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<div id="map" role="region" aria-label="Mapa de estadios"></div>
+
+<div class="fab">
+  <a class="btn" href="#pasaporte" data-nav="pasaporte">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><circle cx="12" cy="10" r="3"/><path d="M9 17h6"/></svg>
+    Mi pasaporte
+  </a>
+</div>
+
+<aside class="panel" id="panel" aria-label="Estadios">
+  <button class="grab" id="grab" aria-label="Expandir o contraer panel"><span></span></button>
+  <div class="phead" id="phead"></div>
+  <div class="pbody" id="pbody"><p class="note">Cargando estadios…</p></div>
+</aside>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="js/data.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
