@@ -94,6 +94,16 @@ input[type=text],select{height:44px;padding:0 12px;border-radius:12px;border:1px
 .acc .ini{flex:none;width:42px;height:42px;border-radius:21px;background:var(--accent-bg);color:var(--accent);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px}
 .acc .t{flex:1;display:grid}
 
+/* Previa y afición */
+.guide h3{font-size:17px}
+.gi{padding:10px 0;border-top:1px solid var(--line);display:grid;gap:6px}
+.gi p{margin:0;font-size:14px}
+.gm{display:flex;gap:12px;align-items:center;font-size:12px;font-weight:600}
+.conf{padding:2px 8px;border-radius:8px;background:var(--soft)}
+.c-alta{background:var(--green-bg);color:var(--green-ink)}
+.c-media{background:light-dark(#FFF4D6,#3A3115);color:light-dark(#8A5A00,#F2CF7A)}
+.c-baja{background:var(--orange-bg);color:var(--orange-ink)}
+
 /* Pasaporte */
 .counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .counts>div{padding:12px;border-radius:14px;display:grid;background:var(--soft)}
@@ -117,11 +127,10 @@ input[type=text],select{height:44px;padding:0 12px;border-radius:12px;border:1px
 .spot{width:26px;height:26px;border-radius:13px;background:var(--ink);color:var(--panel);border:2px solid #fff;display:flex;align-items:center;justify-content:center;font:700 12px Inter,sans-serif;box-shadow:0 2px 6px rgba(0,0,0,.35)}
 .spot.o{background:var(--orange)}
 .spot.hl{transform:scale(1.25);background:var(--accent)}
-.leaflet-container{font:inherit;background:var(--soft)}
-.leaflet-tile-pane{filter:saturate(.55) brightness(1.04)}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) saturate(.4) brightness(.85)}}
-:root[data-theme=dark] .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) saturate(.4) brightness(.85)}
-.leaflet-control-zoom{border:0!important;box-shadow:var(--shadow)!important;border-radius:12px!important;overflow:hidden}
-.leaflet-control-zoom a{width:40px!important;height:40px!important;line-height:40px!important;background:var(--panel)!important;color:var(--ink)!important}
-@media(max-width:859px){.leaflet-bottom.leaflet-right{bottom:46vh}}
+.pinbtn,.spotbtn{border:0;padding:0;background:none;cursor:pointer}
+.maplibregl-map{font:inherit}
+.maplibregl-ctrl-group{border-radius:12px!important;box-shadow:var(--shadow)!important;overflow:hidden}
+.maplibregl-ctrl-group button{width:40px!important;height:40px!important}
+.maplibregl-ctrl-bottom-right{margin:0 8px 8px 0}
+@media(max-width:859px){.maplibregl-ctrl-bottom-right{bottom:46vh}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}

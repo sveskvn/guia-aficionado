@@ -1,4 +1,6 @@
 {
+const FP = window.FOOTPRINTS || {};
+for (const s of window.STADIUMS) if (FP[s.id]) { s.lat = FP[s.id].lat; s.lon = FP[s.id].lon; }
 const S = window.STADIUMS, BYID = Object.fromEntries(S.map(s => [s.id, s]));
 const LS = 'guia-aficionado-v1';
 const load = () => { try { return JSON.parse(localStorage.getItem(LS)) || null; } catch (e) { return null; } };
@@ -30,7 +32,7 @@ const places = (s, key) => {
   const r = rng(s.id + key), pool = POOL[key].slice(), out = [];
   for (let i = 0; i < 4; i++) {
     const [name, type] = pool.splice(Math.floor(r() * pool.length), 1)[0];
-    const min = 3 + Math.floor(r() * 18), walk = min <= 12, m = walk ? min * 80 : min * 250, a = r() * Math.PI * 2;
+    const min = 3 + Math.floor(r() * 18), walk = min <= 12, m = walk ? min * 75 : 900 + (min - 12) * 70, a = r() * Math.PI * 2;
     out.push({name, type, min, dist: walk ? `${min} min andando` : `${min} min en transporte`, rating: (4 + r() * .9).toFixed(1).replace('.', ','), votes: 20 + Math.floor(r() * 220), tag: TAGS[key][Math.floor(r() * 4)], c: key === 'visitante' ? 'o' : 'g',
       lat: s.lat + Math.sin(a) * m / 111000, lon: s.lon + Math.cos(a) * m / (111000 * Math.cos(s.lat * Math.PI / 180))});
   }
@@ -50,29 +52,53 @@ const accounts = (s, cat) => {
 };
 
 // ---------- Mapa ----------
-const SPAIN = [[36.2, -9.3], [43.8, 3.4]];
-const map = L.map('map', {zoomControl: false, attributionControl: true, minZoom: 5}).fitBounds(SPAIN, {paddingTopLeft: [innerWidth >= 860 ? 420 : 0, 0], paddingBottomRight: [0, innerWidth >= 860 ? 0 : innerHeight * .46]});
-L.control.zoom({position: 'bottomright'}).addTo(map);
-// Teselas de OpenStreetMap (válidas para desarrollo; en producción, usar un proveedor con clave propia)
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);
+// Mapa vectorial 3D: MapLibre + OpenFreeMap (gratis, sin clave). Contornos de estadios de OpenStreetMap.
+const lg = s => s.league || 'LaLiga';
+const SPAIN = [[Math.min(...S.map(s => s.lon)) - .6, Math.min(...S.map(s => s.lat)) - .4], [Math.max(...S.map(s => s.lon)) + .6, Math.max(...S.map(s => s.lat)) + .4]];
+const pad = () => innerWidth >= 860 ? {top: 60, bottom: 60, left: 440, right: 60} : {top: 70, bottom: innerHeight * (panel.classList.contains('full') ? .88 : .46) + 20, left: 30, right: 30};
+const map = new maplibregl.Map({container: 'map', style: 'https://tiles.openfreemap.org/styles/liberty', bounds: SPAIN, fitBoundsOptions: {padding: innerWidth >= 860 ? {top: 40, bottom: 40, left: 420, right: 40} : {top: 60, bottom: innerHeight * .46, left: 20, right: 20}}, maxPitch: 70, attributionControl: {compact: true}});
+map.addControl(new maplibregl.NavigationControl({visualizePitch: true}), 'bottom-right');
+const fp = () => ({type: 'FeatureCollection', features: S.filter(s => FP[s.id]).map(s => ({type: 'Feature', properties: {id: s.id, color: COL[status(s.id)], h: s.id === selected ? 46 : 32}, geometry: {type: 'Polygon', coordinates: [FP[s.id].ring]}}))});
+let selected = null, ready = false;
+map.on('load', () => {
+  ready = true;
+  map.addSource('stadiums', {type: 'geojson', data: fp()});
+  map.addLayer({id: 'stadium-3d', type: 'fill-extrusion', source: 'stadiums', paint: {'fill-extrusion-color': ['get', 'color'], 'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 12, 0, 14, ['get', 'h']], 'fill-extrusion-opacity': .62, 'fill-extrusion-vertical-gradient': true}});
+  map.addLayer({id: 'stadium-line', type: 'line', source: 'stadiums', paint: {'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1, 16, 3]}});
+  map.on('click', 'stadium-3d', e => { location.hash = 'estadio-' + e.features[0].properties.id; });
+  map.on('mouseenter', 'stadium-3d', () => { map.getCanvas().style.cursor = 'pointer'; });
+  map.on('mouseleave', 'stadium-3d', () => { map.getCanvas().style.cursor = ''; });
+});
+const refreshFP = () => { if (ready) map.getSource('stadiums').setData(fp()); };
 const pins = {};
 for (const s of S) {
-  pins[s.id] = L.marker([s.lat, s.lon], {title: `${s.name}, ${s.city}`, riseOnHover: true}).addTo(map).on('click', () => { location.hash = 'estadio-' + s.id; });
+  const el = document.createElement('button');
+  el.className = 'pinbtn'; el.setAttribute('aria-label', `${s.name}, ${s.city}`);
+  el.addEventListener('click', e => { e.stopPropagation(); location.hash = 'estadio-' + s.id; });
+  pins[s.id] = new maplibregl.Marker({element: el, anchor: 'bottom'}).setLngLat([s.lon, s.lat]).addTo(map);
 }
-const spots = L.layerGroup().addTo(map);
+let spotMarkers = [];
+const clearSpots = () => { spotMarkers.forEach(m => m.remove()); spotMarkers = []; };
 function paintPins(selId, matchFn) {
+  selected = selId; refreshFP();
   for (const s of S) {
-    const sel = s.id === selId, dim = matchFn && !matchFn(s);
-    pins[s.id].setIcon(L.divIcon({className: '', iconSize: [34, 44], iconAnchor: [17, 43], html: `<div class="pin${sel ? ' sel' : ''}${dim ? ' dim' : ''}">${pinSVG(COL[status(s.id)])}${sel ? `<span class="pin-label">${esc(s.name)}</span>` : ''}</div>`}));
-    pins[s.id].setZIndexOffset(sel ? 1000 : 0);
+    const sel = s.id === selId, dim = matchFn && !matchFn(s), el = pins[s.id].getElement();
+    el.innerHTML = `<div class="pin${sel ? ' sel' : ''}${dim ? ' dim' : ''}">${pinSVG(COL[status(s.id)])}${sel ? `<span class="pin-label">${esc(s.name)}</span>` : ''}</div>`;
+    el.style.zIndex = sel ? 3 : 1;
   }
 }
-const pad = () => innerWidth >= 860 ? {paddingTopLeft: [440, 40], paddingBottomRight: [40, 40]} : {paddingTopLeft: [20, 70], paddingBottomRight: [20, innerHeight * (panel.classList.contains('full') ? .88 : .46) + 20]};
+const overview = () => map.fitBounds(SPAIN, {padding: pad(), pitch: 0, bearing: 0, duration: 1200});
+const flyTo3D = (pts, zoomMax) => {
+  if (!ready) { map.once('load', () => flyTo3D(pts, zoomMax)); return; }
+  const b = pts.reduce((bb, p) => bb.extend(p), new maplibregl.LngLatBounds(pts[0], pts[0]));
+  const cam = map.cameraForBounds(b, {padding: pad(), maxZoom: zoomMax});
+  map.flyTo({...cam, zoom: Math.max(14.6, Math.min(cam.zoom - .2, zoomMax)), pitch: 58, bearing: -18, duration: 1600, essential: true});
+};
 
 // ---------- Panel ----------
 const panel = document.getElementById('panel'), body = document.getElementById('pbody'), head = document.getElementById('phead');
 document.getElementById('grab').addEventListener('click', () => { panel.classList.toggle('full'); });
-const NOTE = '<p class="note">Bares, alojamientos, valoraciones y cuentas no oficiales son datos de ejemplo. Equipos de la temporada 2025-26; capacidades aproximadas.</p>';
+const NOTE = '<p class="note">Bares, alojamientos, valoraciones y cuentas no oficiales son datos de ejemplo. Equipos de la temporada 2026-27; capacidades aproximadas.</p>';
 
 function headSearch() {
   head.hidden = false;
@@ -87,12 +113,12 @@ function listBody() {
   const q = norm(state.q);
   const match = s => (!q || norm(`${s.name} ${s.club} ${s.city}`).includes(q)) && (state.filter === 'todos' || (state.filter === 'no' ? !status(s.id) : status(s.id) === state.filter));
   const shown = S.filter(match).sort((a, b) => a.club.localeCompare(b.club, 'es'));
-  body.innerHTML = `<div class="sec" style="padding-bottom:4px"><h2 style="font-size:18px">${shown.length === S.length ? 'Estadios de LaLiga' : `${shown.length} resultado${shown.length === 1 ? '' : 's'}`}</h2></div>
-    ${shown.map(s => `<a class="row" href="#estadio-${s.id}"><span class="badge ${status(s.id)}">${status(s.id) === 'v' ? ICON.check : ICON.stadium}</span><span class="t"><b>${esc(s.name)}</b><span class="mute small">${esc(s.club)} · ${esc(s.city)}</span></span><span class="cap">${fmt(s.cap)}</span></a>`).join('') || '<div class="empty">Ningún estadio coincide.</div>'}${NOTE}`;
+  body.innerHTML = `<div class="sec" style="padding-bottom:4px"><h2 style="font-size:18px">${shown.length === S.length ? 'Estadios' : `${shown.length} resultado${shown.length === 1 ? '' : 's'}`}</h2></div>
+    ${shown.map(s => `<a class="row" href="#estadio-${s.id}"><span class="badge ${status(s.id)}">${status(s.id) === 'v' ? ICON.check : ICON.stadium}</span><span class="t"><b>${esc(s.name)}</b><span class="mute small">${esc(s.club)} · ${esc(s.city)} · ${esc(lg(s))}</span></span><span class="cap">${fmt(s.cap)}</span></a>`).join('') || '<div class="empty">Ningún estadio coincide.</div>'}${NOTE}`;
   paintPins(null, match);
 }
 function renderList() {
-  spots.clearLayers();
+  clearSpots();
   headSearch(); listBody();
 }
 
@@ -102,13 +128,20 @@ function cover(s) {
   return `<div class="cover" style="background:linear-gradient(160deg,hsl(${140 + r() * 30} 45% 32%),hsl(${150 + r() * 20} 50% 20%))"><svg viewBox="0 0 400 120" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${stripes}<ellipse cx="300" cy="138" rx="190" ry="70" fill="none" stroke="#fff" stroke-opacity=".25" stroke-width="2"/><ellipse cx="300" cy="138" rx="150" ry="48" fill="none" stroke="#fff" stroke-opacity=".18" stroke-width="2"/><circle cx="300" cy="138" r="22" fill="none" stroke="#fff" stroke-opacity=".25" stroke-width="2"/></svg><a class="back" href="#" aria-label="Volver a la lista">${ICON.back}</a></div>`;
 }
 
+const GT = {local: ['Afición local', 'g'], visitante: ['Afición visitante', 'o'], aviso: ['Aviso', '']};
+function guideHTML(s) {
+  const g = (window.GUIDES || {})[s.id];
+  if (!g) return '';
+  return `<div class="sec guide"><h3>Previa y afición</h3><p class="mute small" style="margin:2px 0 10px">Datos investigados con su fuente. Nivel de confianza: alta, media o baja.</p>
+    ${g.map(x => `<div class="gi"><span class="tag ${GT[x.type][1]}">${GT[x.type][0]}</span><p>${esc(x.text)}</p><div class="gm"><span class="conf c-${esc(x.conf)}">Confianza ${esc(x.conf)}</span>${x.src ? `<a href="${esc(x.src)}" target="_blank" rel="noopener">Fuente</a>` : '<span class="mute">Sin fuente</span>'}</div></div>`).join('')}</div>`;
+}
 function renderStadium(s, fly) {
   head.hidden = true;
   const key = state.tab === 'bares' ? state.side : state.tab;
   const list = places(s, key), st = status(s.id);
   const sub = {local: 'Donde se reúne la afición local', visitante: 'Bares donde los visitantes son bienvenidos', dormir: 'Alojamiento valorado por aficionados', comer: 'Para comer antes o después del partido'}[key];
   body.innerHTML = `${cover(s)}
-    <div class="title"><h1>${esc(s.name)}</h1><div class="sub">${esc(s.club)} · ${esc(s.city)}</div></div>
+    <div class="title"><h1>${esc(s.name)}</h1><div class="sub">${esc(s.club)} · ${esc(s.city)} · ${esc(lg(s))}</div></div>
     <div class="facts"><div><b>${fmt(s.cap)}</b><span>Capacidad</span></div><div><b>${s.year}</b><span>Inauguración</span></div><div><b>${list.length}</b><span>Sitios cerca</span></div></div>
     <div class="acts">
       <button class="act v" id="tv" aria-pressed="${st === 'v'}"><i>${ICON.check}</i>${st === 'v' ? 'Visitado' : 'Marcar visitado'}</button>
@@ -116,6 +149,7 @@ function renderStadium(s, fly) {
       <a class="act" href="#club-${s.id}"><i>${ICON.people}</i>Redes del club</a>
       <a class="act" href="https://www.openstreetmap.org/directions?to=${s.lat}%2C${s.lon}" target="_blank" rel="noopener"><i>${ICON.route}</i>Cómo llegar</a>
     </div>
+    ${guideHTML(s)}
     <div class="sec">
       <div class="seg" role="group" aria-label="¿Cómo vas al partido?"><button data-side="local" aria-pressed="${state.side === 'local'}">Soy local</button><button data-side="visitante" aria-pressed="${state.side === 'visitante'}">Soy visitante</button></div>
       <div class="tabs" role="tablist" style="margin-top:12px">${[['bares','Bares'],['dormir','Dormir'],['comer','Comer']].map(([k, l]) => `<button class="tab" role="tab" data-tab="${k}" aria-selected="${state.tab === k}">${l}</button>`).join('')}</div>
@@ -129,10 +163,11 @@ function renderStadium(s, fly) {
       <button class="btn pri" type="submit">Añadir</button></form></div>${NOTE}`;
   document.getElementById('rt').value = key;
   paintPins(s.id);
-  spots.clearLayers();
-  const ms = list.map((p, i) => L.marker([p.lat, p.lon], {icon: L.divIcon({className: '', iconSize: [26, 26], iconAnchor: [13, 13], html: `<div class="spot ${p.c === 'o' ? 'o' : ''}">${i + 1}</div>`}), title: p.name}).addTo(spots).on('click', () => { body.querySelector(`[data-i="${i}"]`)?.scrollIntoView({block: 'center', behavior: 'smooth'}); }));
-  if (fly) map.flyToBounds(L.latLngBounds([[s.lat, s.lon], ...list.map(p => [p.lat, p.lon])]), {...pad(), maxZoom: 16, duration: .8});
-  body.querySelectorAll('.place').forEach(b => b.addEventListener('click', () => { const p = list[+b.dataset.i]; map.flyTo([p.lat, p.lon], 17, {duration: .6}); ms.forEach((m, j) => m.getElement()?.firstChild.classList.toggle('hl', j === +b.dataset.i)); }));
+  clearSpots();
+  const ms = list.map((p, i) => { const el = document.createElement('button'); el.className = 'spotbtn'; el.setAttribute('aria-label', p.name); el.innerHTML = `<div class="spot ${p.c === 'o' ? 'o' : ''}">${i + 1}</div>`; el.addEventListener('click', e => { e.stopPropagation(); body.querySelector(`[data-i="${i}"]`)?.scrollIntoView({block: 'center', behavior: 'smooth'}); }); return new maplibregl.Marker({element: el}).setLngLat([p.lon, p.lat]).addTo(map); });
+  spotMarkers = ms;
+  if (fly) flyTo3D([[s.lon, s.lat], ...list.map(p => [p.lon, p.lat])], 16.2);
+  body.querySelectorAll('.place').forEach(b => b.addEventListener('click', () => { const p = list[+b.dataset.i]; map.flyTo({center: [p.lon, p.lat], zoom: 17.3, pitch: 60, duration: 900}); ms.forEach((m, j) => m.getElement()?.firstChild.classList.toggle('hl', j === +b.dataset.i)); }));
   body.querySelectorAll('[data-side]').forEach(b => b.addEventListener('click', () => { state.side = b.dataset.side; state.tab = 'bares'; save(); renderStadium(s, true); }));
   body.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => { state.tab = b.dataset.tab; renderStadium(s, true); }));
   document.getElementById('tv').addEventListener('click', () => { if (state.visited[s.id]) delete state.visited[s.id]; else { state.visited[s.id] = 1; state.queue = state.queue.filter(x => x !== s.id); } save(); renderStadium(s); });
@@ -148,7 +183,7 @@ function renderStadium(s, fly) {
 }
 
 function renderClub(s) {
-  head.hidden = true; spots.clearLayers(); paintPins(s.id);
+  head.hidden = true; clearSpots(); paintPins(s.id);
   const list = accounts(s, state.cat);
   const blurb = {oficial: 'Los canales del propio club: noticias, convocatorias y entradas.', economia: 'Fichajes, límite salarial, cuentas anuales y gestión del club.', aficion: 'Peñas, grupos de animación y el día a día de la grada.', analisis: 'Táctica, datos y opinión con argumentos.', humor: 'Memes, ironía y piques sanos.'}[state.cat];
   body.innerHTML = `${cover(s).replace('href="#"', `href="#estadio-${s.id}"`).replace('Volver a la lista', 'Volver al estadio')}
@@ -162,18 +197,18 @@ function renderClub(s) {
 }
 
 function renderPassport() {
-  head.hidden = true; spots.clearLayers();
+  head.hidden = true; clearSpots();
   const vis = Object.keys(state.visited).filter(id => BYID[id]).sort((a, b) => state.visited[b] - state.visited[a]);
   const que = state.queue.filter(id => BYID[id] && !state.visited[id]);
   const rows = state.ptab === 'cola' ? que : vis;
   body.innerHTML = `<div class="sec"><a class="btn" href="#" style="margin-bottom:12px">${ICON.back}Mapa</a><h1 style="font-size:26px">Mi pasaporte</h1><p class="mute" style="margin:4px 0 14px">Estadios en los que has visto fútbol y los que tienes pendientes.</p>
-      <div class="counts"><div style="background:var(--green-bg);color:var(--green-ink)"><b>${vis.length}</b><span>Visitados</span></div><div style="background:var(--orange-bg);color:var(--orange-ink)"><b>${que.length}</b><span>En la cola</span></div><div><b>${vis.length}/${S.length}</b><span class="mute">LaLiga</span><div class="meter" aria-hidden="true"><i style="width:${Math.round(vis.length / S.length * 100)}%"></i></div></div></div></div>
+      <div class="counts"><div style="background:var(--green-bg);color:var(--green-ink)"><b>${vis.length}</b><span>Visitados</span></div><div style="background:var(--orange-bg);color:var(--orange-ink)"><b>${que.length}</b><span>En la cola</span></div><div><b>${vis.filter(id => lg(BYID[id]) === 'LaLiga').length}/${S.filter(s => lg(s) === 'LaLiga').length}</b><span class="mute">LaLiga</span><div class="meter" aria-hidden="true"><i style="width:${Math.round(vis.filter(id => lg(BYID[id]) === 'LaLiga').length / S.filter(s => lg(s) === 'LaLiga').length * 100)}%"></i></div></div></div></div>
     <div class="sec" style="padding-bottom:0"><div class="tabs" role="tablist">${[['cola', `En la cola (${que.length})`], ['visitados', `Visitados (${vis.length})`]].map(([k, l]) => `<button class="tab" role="tab" data-p="${k}" aria-selected="${state.ptab === k}">${l}</button>`).join('')}</div></div>
     ${rows.map(id => { const s = BYID[id]; return `<a class="row" href="#estadio-${s.id}"><span class="badge ${status(id)}">${status(id) === 'v' ? ICON.check : ICON.flag}</span><span class="t"><b>${esc(s.name)}</b><span class="mute small">${esc(s.club)} · ${esc(s.city)}</span></span>${state.ptab === 'visitados' ? `<span class="tag g">${state.visited[id]} partido${state.visited[id] === 1 ? '' : 's'}</span>` : '<span class="tag o">Planear viaje</span>'}</a>`; }).join('') || `<div class="empty">${state.ptab === 'cola' ? 'Tu cola está vacía. Añade estadios desde su ficha.' : 'Aún no has marcado ningún estadio como visitado.'}</div>`}
     <div class="sec"><button class="btn" id="reset">Vaciar pasaporte</button></div>
     <p class="note">El pasaporte se guarda solo en este navegador y empieza con estadios de ejemplo.</p>`;
   paintPins(null, s => !!status(s.id));
-  map.flyToBounds(SPAIN, {...pad(), duration: .8});
+  overview();
   body.querySelectorAll('[data-p]').forEach(b => b.addEventListener('click', () => { state.ptab = b.dataset.p; renderPassport(); }));
   document.getElementById('reset').addEventListener('click', e => {
     if (e.currentTarget.dataset.armed) { state.visited = {}; state.queue = []; save(); renderPassport(); }
@@ -190,7 +225,7 @@ function route() {
   if (h.startsWith('estadio-') && BYID[sid]) { if (!prev.endsWith(sid)) state.tab = 'bares'; renderStadium(BYID[sid], !prev.endsWith(sid)); }
   else if (h.startsWith('club-') && BYID[sid]) renderClub(BYID[sid]);
   else if (h === 'pasaporte') renderPassport();
-  else { renderList(); if (prev) map.flyToBounds(SPAIN, {...pad(), duration: .8}); }
+  else { renderList(); if (prev) overview(); }
   body.scrollTop = 0; prev = h;
 }
 window.addEventListener('hashchange', route);
